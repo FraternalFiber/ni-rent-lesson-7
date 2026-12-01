@@ -1,4 +1,6 @@
-from src.models import Bill, Parameters, TenantSettlement, ApartmentSettlement, Transfer
+import json
+
+from src.models import Bill, Parameters, TenantSettlement, ApartmentSettlement, Transfer, BlacklistedTenant
 from src.manager import Manager
 
 
@@ -85,3 +87,85 @@ def test_apartment_has_any_bills():
 
     has_bills = manager.has_any_bills('apart-polanka', 2025, 3)
     assert has_bills == False
+
+
+@pytest.fixture
+def manager_with_blacklist(tmp_path):
+    apartments_file = tmp_path / "apartments.json"
+    tenants_file = tmp_path / "tenants.json"
+    bills_file = tmp_path / "bills.json"
+    transfers_file = tmp_path / "transfers.json"
+    blacklist_file = tmp_path / "blacklist.json"
+
+    apartments_file.write_text(json.dumps({}), encoding="utf-8")
+    tenants_file.write_text(json.dumps({}), encoding="utf-8")
+    bills_file.write_text(json.dumps([]), encoding="utf-8")
+    transfers_file.write_text(json.dumps([]), encoding="utf-8")
+
+    blacklist_data = [
+        {
+            "name": "Jan Kowalski",
+            "reason": "Zaległości z płatnościami za 3 miesiące",
+        },
+        {
+            "name": "Anna Nowak",
+            "reason": "Zniszczenie mieszkania",
+        },
+    ]
+    blacklist_file.write_text(json.dumps(blacklist_data, ensure_ascii=False), encoding="utf-8")
+
+    parameters = Parameters(
+        apartments_json_path=str(apartments_file),
+        tenants_json_path=str(tenants_file),
+        bills_json_path=str(bills_file),
+        transfers_json_path=str(transfers_file),
+        blacklist_json_path=str(blacklist_file),
+    )
+    return Manager(parameters)
+
+
+def test_default_blacklist_file_is_loaded():
+    manager = Manager(Parameters())
+
+    assert isinstance(manager.blacklist, list)
+    assert len(manager.blacklist) > 0
+    for entry in manager.blacklist:
+        assert isinstance(entry, BlacklistedTenant)
+        assert isinstance(entry.name, str) and len(entry.name) > 0
+        assert isinstance(entry.reason, str) and len(entry.reason) > 0
+
+
+def test_is_tenant_blacklisted_returns_true_for_listed_tenant(manager_with_blacklist):
+    assert manager_with_blacklist.is_tenant_blacklisted("Jan Kowalski") is True
+    assert manager_with_blacklist.is_tenant_blacklisted("Anna Nowak") is True
+
+
+def test_is_tenant_blacklisted_returns_false_for_clean_tenant(manager_with_blacklist):
+    assert manager_with_blacklist.is_tenant_blacklisted("Jan Nowak") is False
+    assert manager_with_blacklist.is_tenant_blacklisted("") is False
+
+
+def test_empty_blacklist_returns_false(tmp_path):
+    apartments_file = tmp_path / "apartments.json"
+    tenants_file = tmp_path / "tenants.json"
+    bills_file = tmp_path / "bills.json"
+    transfers_file = tmp_path / "transfers.json"
+    blacklist_file = tmp_path / "blacklist.json"
+
+    apartments_file.write_text(json.dumps({}), encoding="utf-8")
+    tenants_file.write_text(json.dumps({}), encoding="utf-8")
+    bills_file.write_text(json.dumps([]), encoding="utf-8")
+    transfers_file.write_text(json.dumps([]), encoding="utf-8")
+    blacklist_file.write_text(json.dumps([]), encoding="utf-8")
+
+    parameters = Parameters(
+        apartments_json_path=str(apartments_file),
+        tenants_json_path=str(tenants_file),
+        bills_json_path=str(bills_file),
+        transfers_json_path=str(transfers_file),
+        blacklist_json_path=str(blacklist_file),
+    )
+    manager = Manager(parameters)
+
+    assert manager.blacklist == []
+    assert manager.is_tenant_blacklisted("Jan Kowalski") is False
